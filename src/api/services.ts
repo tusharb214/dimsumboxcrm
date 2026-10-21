@@ -177,6 +177,18 @@ export const warehouseApi = {
   getTransactions: () =>
     apiClient.get('/admin/warehouse/transactions'),
 
+  getProductPricing: () =>
+  apiClient.get('/admin/warehouse/pricing'),
+
+updateProductPricing: (
+  materialId: number,
+  franchiseSellingPricePerPiece: number
+) =>
+  apiClient.put(
+    `/admin/warehouse/pricing/${materialId}`,
+    { franchiseSellingPricePerPiece }
+  ),
+
   stockInward: (data: {
     materialId: number;
     packets: number;
@@ -190,6 +202,7 @@ export const warehouseApi = {
     materialId: number;
     franchiseId: number;
     packets: number;
+     sellingPricePerPiece: number;
     notes?: string;
   }) =>
     apiClient.post('/admin/warehouse/dispatch', data),
