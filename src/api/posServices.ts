@@ -1,4 +1,4 @@
-import apiClient from './client';
+ import apiClient from './client';
 import {
   RestaurantDetailsPayload,
   BillingSettingsPayload,
@@ -45,6 +45,34 @@ export const posSetupApi = {
 
   getStockHistory: (id: number) =>
     apiClient.get(`/pos/products/${id}/stock-history`),
+
+  // ─── Product option steps (groups) and choices (options) ──────────
+  getOptionGroups: (productId: number) =>
+    apiClient.get(`/pos/products/${productId}/option-groups`),
+
+  createOptionGroup: (productId: number, data: import('../types/pos').ProductOptionGroupPayload) =>
+    apiClient.post(`/pos/products/${productId}/option-groups`, data),
+
+  updateOptionGroup: (groupId: number, data: import('../types/pos').ProductOptionGroupPayload) =>
+    apiClient.put(`/pos/option-groups/${groupId}`, data),
+
+  deleteOptionGroup: (groupId: number) =>
+    apiClient.delete(`/pos/option-groups/${groupId}`),
+
+  reorderOptionGroups: (productId: number, orderedIds: number[]) =>
+    apiClient.put(`/pos/products/${productId}/option-groups/reorder`, { orderedIds }),
+
+  createOption: (groupId: number, data: import('../types/pos').ProductOptionPayload) =>
+    apiClient.post(`/pos/option-groups/${groupId}/options`, data),
+
+  updateOption: (optionId: number, data: import('../types/pos').ProductOptionPayload) =>
+    apiClient.put(`/pos/options/${optionId}`, data),
+
+  deleteOption: (optionId: number) =>
+    apiClient.delete(`/pos/options/${optionId}`),
+
+  reorderOptions: (groupId: number, orderedIds: number[]) =>
+    apiClient.put(`/pos/option-groups/${groupId}/options/reorder`, { orderedIds }),
 };
 
  export const posBillingApi = {

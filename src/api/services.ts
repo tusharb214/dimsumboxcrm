@@ -1,4 +1,4 @@
-import apiClient from './client';
+ import apiClient from './client';
 
 import {
   LoginPayload,
@@ -82,6 +82,12 @@ export const adminApi = {
 
   markDelivered: (orderId: string) =>
     apiClient.put(`/admin/orders/${orderId}/deliver`),
+
+  // ACCEPTED order -> DISPATCHED straight from warehouse stock (no kitchen)
+  dispatchFromWarehouse: (
+    orderId: string,
+    data: { driverName?: string; vehicleNumber?: string; estimatedDeliveryTime?: string }
+  ) => apiClient.put(`/admin/orders/${orderId}/dispatch-from-warehouse`, data),
 
   approveDelivery: (orderId: string, deliveryAddress: string) =>
     apiClient.put(`/admin/orders/${orderId}/approve-delivery`, { deliveryAddress }),
@@ -189,20 +195,27 @@ updateProductPricing: (
     { franchiseSellingPricePerPiece }
   ),
 
+  // unitType PACKET: quantity = packets; PIECE: quantity = pieces.
+  // purchasePricePerPiece = B2B price per piece.
   stockInward: (data: {
     materialId: number;
-    packets: number;
-    costPerPacket: number;
+    unitType: 'PACKET' | 'PIECE';
+    quantity: number;
+    piecesPerPacket?: number;
+    purchasePricePerPiece: number;
     supplierName?: string;
     notes?: string;
   }) =>
     apiClient.post('/admin/warehouse/inward', data),
 
+  // sellingPricePerPiece = B2C price per piece.
   dispatchStock: (data: {
     materialId: number;
     franchiseId: number;
-    packets: number;
-     sellingPricePerPiece: number;
+    unitType: 'PACKET' | 'PIECE';
+    quantity: number;
+    piecesPerPacket?: number;
+    sellingPricePerPiece: number;
     notes?: string;
   }) =>
     apiClient.post('/admin/warehouse/dispatch', data),

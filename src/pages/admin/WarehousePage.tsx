@@ -1,4 +1,4 @@
-  import React, { useEffect, useMemo, useState } from 'react';
+ import React, { useEffect, useMemo, useState } from 'react';
 import toast from 'react-hot-toast';
 import {
   Boxes,
@@ -54,7 +54,23 @@ interface Material {
   unitsPerPacket?: number;
   isActive?: boolean;
   franchiseSellingPricePerPiece?: number;
+  // Latest B2B purchase price per piece (admin only)
+  purchasePricePerPiece?: number;
 }
+
+// Row of the Pricing tab (GET /admin/warehouse/pricing)
+interface PricingRow {
+  materialId: number;
+  materialName: string;
+  category?: string;
+  unitsPerPacket?: number;
+  purchasePricePerPiece?: number | null;
+  franchiseSellingPricePerPiece?: number | null;
+  orderPricePerPacket?: number | null;
+}
+
+// How a warehouse entry is counted
+type UnitType = 'PACKET' | 'PIECE';
 
 interface Franchise {
   id: number;
@@ -62,7 +78,7 @@ interface Franchise {
   email?: string;
 }
 
-type Tab = 'stock' | 'inward' | 'dispatch' | 'transactions';
+type Tab = 'stock' | 'inward' | 'dispatch' | 'transactions' | 'pricing';
 
 const BRAND = '#E3422C';
 
@@ -153,8 +169,17 @@ const WarehousePage: React.FC = () => {
   const [saving, setSaving] = useState(false);
 
   const [materialId, setMaterialId] = useState('');
+  // Quantity of the entry: packets or pieces depending on unitType
   const [packets, setPackets] = useState('1');
-  const [costPerPacket, setCostPerPacket] = useState('');
+  const [unitType, setUnitType] = useState<UnitType>('PACKET');
+  const [piecesPerPacket, setPiecesPerPacket] = useState('');
+  // B2B purchase price per piece (inward)
+  const [purchasePricePerPiece, setPurchasePricePerPiece] = useState('');
+  // Pricing tab
+  const [pricingRows, setPricingRows] = useState<PricingRow[]>([]);
+  const [pricingDrafts, setPricingDrafts] = useState<Record<number, string>>({});
+  const [pricingLoading, setPricingLoading] = useState(false);
+  const [savingPriceId, setSavingPriceId] = useState<number | null>(null);
   const [supplierName, setSupplierName] = useState('');
   const [franchiseId, setFranchiseId] = useState('');
   const [sellingPricePerPiece, setSellingPricePerPiece] = useState('');
@@ -176,7 +201,11 @@ const WarehousePage: React.FC = () => {
 
   const packetCount = Math.max(0, Number(packets) || 0);
 
-  const calculatedPieces = packetCount * selectedUnitsPerPacket;
+  // Pieces in one packet for this entry (1 when the entry is in pieces)
+  const entryPiecesPerPacket =
+    unitType === 'PACKET' ? Math.max(0, Number(piecesPerPacket) || 0) : 1;
+
+  const calculatedPieces = packetCount * entryPiecesPerPacket;
 
   const loadData = async () => {
     setLoading(true);
@@ -221,6 +250,8 @@ const WarehousePage: React.FC = () => {
   useEffect(() => {
     if (!materialId) {
       setSellingPricePerPiece('');
+      setPiecesPerPacket('');
+      setPurchasePricePerPiece('');
       return;
     }
 
@@ -230,6 +261,15 @@ const WarehousePage: React.FC = () => {
     setSellingPricePerPiece(
       selected?.franchiseSellingPricePerPiece != null
         ? String(selected.franchiseSellingPricePerPiece)
+        : ''
+    );
+    // Defaults from the material; both can be changed for this entry
+    setPiecesPerPacket(
+      selected?.unitsPerPacket ? String(selected.unitsPerPacket) : ''
+    );
+    setPurchasePricePerPiece(
+      selected?.purchasePricePerPiece != null
+        ? String(selected.purchasePricePerPiece)
         : ''
     );
   }, [materialId, materials]);
@@ -442,7 +482,9 @@ const WarehousePage: React.FC = () => {
   const resetForm = () => {
     setMaterialId('');
     setPackets('1');
-    setCostPerPacket('');
+    setUnitType('PACKET');
+    setPiecesPerPacket('');
+    setPurchasePricePerPiece('');
     setSupplierName('');
     setFranchiseId('');
     setSellingPricePerPiece('');
@@ -454,14 +496,20 @@ const WarehousePage: React.FC = () => {
     resetForm();
   };
 
+  // Label for toasts, e.g. "3 packet(s), 150 pieces" or "40 pieces"
+  const quantityLabel = (count: number) =>
+    unitType === 'PACKET'
+      ? `${numberFormat(count)} packet(s), ${numberFormat(calculatedPieces)} pieces`
+      : `${numberFormat(calculatedPieces)} pieces`;
+
   const submitInward = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     const count = Number(packets);
-    const cost = Number(costPerPacket);
+    const pricePerPiece = Number(purchasePricePerPiece);
 
     if (!materialId || !Number.isInteger(count) || count <= 0) {
-      toast.error('Select a material and enter a valid packet quantity.');
+      toast.error('Select a material and enter a valid quantity.');
       return;
     }
 
@@ -470,18 +518,13 @@ const WarehousePage: React.FC = () => {
       return;
     }
 
-    if (
-      !Number.isInteger(selectedUnitsPerPacket) ||
-      selectedUnitsPerPacket <= 0
-    ) {
-      toast.error(
-        'Configure Units per Packet for this material first.'
-      );
+    if (!validUnitsPerPacket) {
+      toast.error('Enter how many pieces are in one packet.');
       return;
     }
 
-    if (!Number.isFinite(cost) || cost < 0) {
-      toast.error('Enter a valid cost per packet.');
+    if (purchasePricePerPiece === '' || !Number.isFinite(pricePerPiece) || pricePerPiece < 0) {
+      toast.error('Enter a valid B2B price per piece.');
       return;
     }
 
@@ -490,17 +533,15 @@ const WarehousePage: React.FC = () => {
     try {
       await warehouseApi.stockInward({
         materialId: Number(materialId),
-        packets: count,
-        costPerPacket: cost,
+        unitType,
+        quantity: count,
+        piecesPerPacket: unitType === 'PACKET' ? entryPiecesPerPacket : undefined,
+        purchasePricePerPiece: pricePerPiece,
         supplierName: supplierName.trim() || undefined,
         notes: notes.trim() || undefined,
       });
 
-      toast.success(
-        `${numberFormat(count)} packet(s), ${numberFormat(
-          calculatedPieces
-        )} pieces added successfully.`
-      );
+      toast.success(`${quantityLabel(count)} added successfully.`);
 
       resetForm();
       await loadData();
@@ -528,7 +569,7 @@ const WarehousePage: React.FC = () => {
       count <= 0
     ) {
       toast.error(
-        'Select a material, franchise and valid packet quantity.'
+        'Select a material, franchise and a valid quantity.'
       );
       return;
     }
@@ -542,17 +583,12 @@ const WarehousePage: React.FC = () => {
       !Number.isFinite(dispatchSellingPrice) ||
       dispatchSellingPrice <= 0
     ) {
-      toast.error('Enter a valid selling price per piece greater than zero.');
+      toast.error('Enter a valid B2C price per piece greater than zero.');
       return;
     }
 
-    if (
-      !Number.isInteger(selectedUnitsPerPacket) ||
-      selectedUnitsPerPacket <= 0
-    ) {
-      toast.error(
-        'Configure Units per Packet for this material first.'
-      );
+    if (!validUnitsPerPacket) {
+      toast.error('Enter how many pieces are in one packet.');
       return;
     }
 
@@ -576,16 +612,14 @@ const WarehousePage: React.FC = () => {
       await warehouseApi.dispatchStock({
         materialId: Number(materialId),
         franchiseId: Number(franchiseId),
-        packets: count,
+        unitType,
+        quantity: count,
+        piecesPerPacket: unitType === 'PACKET' ? entryPiecesPerPacket : undefined,
         sellingPricePerPiece: dispatchSellingPrice,
         notes: notes.trim() || undefined,
       });
 
-      toast.success(
-        `${numberFormat(count)} packet(s), ${numberFormat(
-          calculatedPieces
-        )} pieces dispatched successfully.`
-      );
+      toast.success(`${quantityLabel(count)} dispatched successfully.`);
 
       resetForm();
       await loadData();
@@ -600,11 +634,60 @@ const WarehousePage: React.FC = () => {
     }
   };
 
+  // ─── Pricing tab: B2B (last purchase) and B2C (franchise) price per piece ───
+  const loadPricing = async () => {
+    setPricingLoading(true);
+    try {
+      const res: any = await warehouseApi.getProductPricing();
+      const rows: PricingRow[] = Array.isArray(res?.data)
+        ? res.data
+        : Array.isArray(res?.data?.data)
+          ? res.data.data
+          : [];
+      setPricingRows(rows);
+      const drafts: Record<number, string> = {};
+      rows.forEach((row) => {
+        drafts[row.materialId] =
+          row.franchiseSellingPricePerPiece != null
+            ? String(row.franchiseSellingPricePerPiece)
+            : '';
+      });
+      setPricingDrafts(drafts);
+    } catch {
+      toast.error('Could not load pricing.');
+    } finally {
+      setPricingLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (tab === 'pricing') void loadPricing();
+  }, [tab]);
+
+  const savePrice = async (row: PricingRow) => {
+    const price = Number(pricingDrafts[row.materialId]);
+    if (!Number.isFinite(price) || price <= 0) {
+      toast.error('Enter a B2C price per piece greater than zero.');
+      return;
+    }
+    setSavingPriceId(row.materialId);
+    try {
+      await warehouseApi.updateProductPricing(row.materialId, price);
+      toast.success(`${row.materialName}: B2C price updated.`);
+      await Promise.all([loadPricing(), loadData()]);
+    } catch (error: any) {
+      toast.error(error?.response?.data?.message || 'Failed to update price.');
+    } finally {
+      setSavingPriceId(null);
+    }
+  };
+
   const tabs: { id: Tab; label: string; icon: React.ElementType }[] = [
     { id: 'stock', label: 'Warehouse Stock', icon: Boxes },
     { id: 'inward', label: 'Stock Inward', icon: ArrowDownToLine },
     { id: 'dispatch', label: 'Stock Dispatch', icon: Truck },
     { id: 'transactions', label: 'Transactions', icon: ClipboardList },
+    { id: 'pricing', label: 'Pricing', icon: IndianRupee },
   ];
 
   const availableForSelectedMaterial = Number(
@@ -612,9 +695,76 @@ const WarehousePage: React.FC = () => {
       ?.quantityPieces || 0
   );
 
+  // Entry in pieces is always valid; entry in packets needs pieces per packet
   const validUnitsPerPacket =
-    Number.isInteger(selectedUnitsPerPacket) &&
-    selectedUnitsPerPacket > 0;
+    unitType === 'PIECE' ||
+    (Number.isInteger(entryPiecesPerPacket) && entryPiecesPerPacket > 0);
+
+  // Packet / Piece switch shared by Inward and Dispatch
+  const unitToggle = (
+    <div className="space-y-2">
+      <span className={labelClass}>Count in</span>
+      <div
+        role="group"
+        aria-label="Count in packets or pieces"
+        className="grid grid-cols-2 gap-2 sm:inline-grid sm:w-auto"
+      >
+        {(['PACKET', 'PIECE'] as UnitType[]).map((value) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setUnitType(value)}
+            aria-pressed={unitType === value}
+            className={`min-h-[44px] rounded-xl border px-5 text-sm font-semibold transition ${
+              unitType === value
+                ? 'border-[#E3422C] bg-[#E3422C] text-white'
+                : 'border-[#E3422C]/25 bg-white text-gray-700 hover:bg-[#FFF0E8]'
+            }`}
+          >
+            {value === 'PACKET' ? 'Packet' : 'Piece'}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  // Quantity + pieces per packet inputs shared by Inward and Dispatch
+  const quantityInputs = (quantityLabelText: string) => (
+    <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
+      <label className="block min-w-0 space-y-2">
+        <span className={labelClass}>
+          {unitType === 'PACKET' ? `Packets ${quantityLabelText}` : `Pieces ${quantityLabelText}`}
+        </span>
+        <input
+          required
+          min="1"
+          step="1"
+          type="number"
+          value={packets}
+          onChange={(event) => setPackets(event.target.value)}
+          className={inputClass}
+        />
+      </label>
+      {unitType === 'PACKET' && (
+        <label className="block min-w-0 space-y-2">
+          <span className={labelClass}>Pieces in one packet</span>
+          <input
+            required
+            min="1"
+            step="1"
+            type="number"
+            value={piecesPerPacket}
+            onChange={(event) => setPiecesPerPacket(event.target.value)}
+            className={inputClass}
+            placeholder="e.g. 50"
+          />
+          <span className="text-xs leading-5 text-gray-500">
+            Filled from the material ({numberFormat(selectedUnitsPerPacket)} pcs). Change it if this packet is different.
+          </span>
+        </label>
+      )}
+    </div>
+  );
 
   return (
     <div className="min-h-full min-w-0 space-y-5 bg-[#FFF6F0] p-3 text-gray-900 sm:space-y-6 sm:p-5 lg:p-6">
@@ -733,7 +883,7 @@ const WarehousePage: React.FC = () => {
             </nav>
 
       {/* Date filter + Excel export (stock, dispatch, transactions) */}
-      {tab !== 'inward' && (
+      {tab !== 'inward' && tab !== 'pricing' && (
         <section className={cardClass}>
           <div className="flex min-w-0 flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
             <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-3 lg:flex lg:items-end">
@@ -973,7 +1123,7 @@ const WarehousePage: React.FC = () => {
                 Add Stock Inward
               </h2>
               <p className="mt-1 text-sm text-gray-600">
-                Record incoming packets and their purchase cost.
+                Record stock received from the manufacturer and its B2B price.
               </p>
             </div>
 
@@ -995,72 +1145,41 @@ const WarehousePage: React.FC = () => {
               </select>
             </label>
 
-            {materialId && !validUnitsPerPacket && (
-              <div
-                role="alert"
-                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900"
-              >
-                <p className="font-bold">
-                  Units per Packet is not configured.
-                </p>
-                <p className="mt-1 leading-5">
-                  Open Admin → Products, edit this material, configure its
-                  pieces per packet, and save before recording stock.
-                </p>
-              </div>
-            )}
+            {unitToggle}
 
-            <div className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2">
-              <label className="block min-w-0 space-y-2">
-                <span className={labelClass}>Packets received</span>
-                <input
-                  required
-                  min="1"
-                  step="1"
-                  type="number"
-                  value={packets}
-                  onChange={(event) => setPackets(event.target.value)}
-                  className={inputClass}
-                />
-              </label>
+            {quantityInputs('received')}
 
-              <label className="block min-w-0 space-y-2">
-                <span className={labelClass}>Cost per packet (₹)</span>
-                <input
-                  required
-                  min="0"
-                  step="0.01"
-                  type="number"
-                  value={costPerPacket}
-                  onChange={(event) => setCostPerPacket(event.target.value)}
-                  className={inputClass}
-                  placeholder="e.g. 250"
-                />
-              </label>
-            </div>
+            <label className="block space-y-2">
+              <span className={labelClass}>B2B price per piece (₹)</span>
+              <input
+                required
+                min="0"
+                step="0.01"
+                type="number"
+                value={purchasePricePerPiece}
+                onChange={(event) => setPurchasePricePerPiece(event.target.value)}
+                className={inputClass}
+                placeholder="e.g. 4.50"
+              />
+              <span className="text-xs leading-5 text-gray-500">
+                Purchase price from the manufacturer. Admin only — never shown to franchises.
+              </span>
+            </label>
 
-            {/* Live packet-to-pieces calculation */}
+            {/* Live calculation */}
             <div className="rounded-xl border border-[#E3422C]/20 bg-[#FFF6F0] p-4">
               <div className="flex items-center gap-2 text-[#C93420]">
                 <Calculator size={19} />
-                <p className="text-sm font-bold">Quantity calculation</p>
+                <p className="text-sm font-bold">Calculation</p>
               </div>
 
               <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <div className="rounded-xl border border-[#E3422C]/10 bg-white p-3">
                   <p className="text-xs font-medium text-gray-600">
-                    Pieces per packet
+                    {unitType === 'PACKET' ? 'B2B price per packet' : 'B2B price per piece'}
                   </p>
-                  <p className="mt-1 text-xl font-extrabold text-gray-950">
-                    {numberFormat(selectedUnitsPerPacket)}
-                  </p>
-                </div>
-                <div className="rounded-xl border border-[#E3422C]/10 bg-white p-3">
-                  <p className="text-xs font-medium text-gray-600">
-                    Packets received
-                  </p>
-                  <p className="mt-1 text-xl font-extrabold text-gray-950">
-                    {numberFormat(packetCount)}
+                  <p className="mt-1 break-words text-xl font-extrabold text-gray-950">
+                    {money((Number(purchasePricePerPiece) || 0) * entryPiecesPerPacket)}
                   </p>
                 </div>
                 <div className="rounded-xl border border-[#E3422C]/10 bg-white p-3">
@@ -1071,10 +1190,20 @@ const WarehousePage: React.FC = () => {
                     {numberFormat(calculatedPieces)}
                   </p>
                 </div>
+                <div className="rounded-xl border border-[#E3422C]/10 bg-white p-3">
+                  <p className="text-xs font-medium text-gray-600">
+                    Total B2B cost
+                  </p>
+                  <p className="mt-1 break-words text-xl font-extrabold text-gray-950">
+                    {money(calculatedPieces * (Number(purchasePricePerPiece) || 0))}
+                  </p>
+                </div>
               </div>
 
               <p className="mt-3 text-xs leading-5 text-gray-600">
-                Total pieces = packets received × pieces per packet.
+                {unitType === 'PACKET'
+                  ? 'Price per packet = price per piece × pieces in one packet. Total pieces = packets × pieces in one packet.'
+                  : 'Total cost = pieces × price per piece.'}
               </p>
             </div>
 
@@ -1120,7 +1249,7 @@ const WarehousePage: React.FC = () => {
             </div>
             <h3 className="mt-4 font-bold text-gray-950">Stock Inward</h3>
             <p className="mt-2 text-sm leading-6 text-gray-700">
-              Check the packet size and purchase cost before recording a new
+              Check the quantity and B2B price before recording a new
               delivery.
             </p>
 
@@ -1129,7 +1258,7 @@ const WarehousePage: React.FC = () => {
                 Estimated inward cost
               </p>
               <p className="mt-1 break-words text-2xl font-extrabold text-gray-950">
-                {money(packetCount * (Number(costPerPacket) || 0))}
+                {money(calculatedPieces * (Number(purchasePricePerPiece) || 0))}
               </p>
                <p className="mt-2 text-sm text-gray-700">
                 Material:{' '}
@@ -1175,15 +1304,6 @@ const WarehousePage: React.FC = () => {
               </select>
             </label>
 
-            {materialId && !validUnitsPerPacket && (
-              <p
-                role="alert"
-                className="rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-5 text-amber-900"
-              >
-                Configure Units per Packet for this material first.
-              </p>
-            )}
-
             <label className="block space-y-2">
               <span className={labelClass}>Destination franchise</span>
               <select
@@ -1202,21 +1322,12 @@ const WarehousePage: React.FC = () => {
               </select>
             </label>
 
-            <label className="block space-y-2">
-              <span className={labelClass}>Packets to dispatch</span>
-              <input
-                required
-                min="1"
-                step="1"
-                type="number"
-                value={packets}
-                onChange={(event) => setPackets(event.target.value)}
-                className={inputClass}
-              />
-            </label>
+            {unitToggle}
+
+            {quantityInputs('to dispatch')}
 
             <label className="block space-y-2">
-              <span className={labelClass}>Selling Price per Piece (₹)</span>
+              <span className={labelClass}>B2C price per piece (₹)</span>
               <input
                 required
                 min="0.01"
@@ -1228,7 +1339,7 @@ const WarehousePage: React.FC = () => {
                 placeholder="Enter selling price per piece"
               />
               <span className="text-xs leading-5 text-gray-500">
-                Default price comes from product pricing. You can change it for this dispatch only.
+                Filled from the Pricing tab. You can change it for this dispatch only.
               </span>
             </label>
 
@@ -1236,10 +1347,10 @@ const WarehousePage: React.FC = () => {
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
                 <div className="rounded-xl bg-white p-3">
                   <p className="text-xs font-medium text-gray-600">
-                    Pieces per packet
+                    {unitType === 'PACKET' ? 'B2C price per packet' : 'B2C price per piece'}
                   </p>
-                  <p className="mt-1 text-xl font-extrabold text-gray-950">
-                    {numberFormat(selectedUnitsPerPacket)}
+                  <p className="mt-1 break-words text-xl font-extrabold text-gray-950">
+                    {money((Number(sellingPricePerPiece) || 0) * entryPiecesPerPacket)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-white p-3">
@@ -1271,7 +1382,9 @@ const WarehousePage: React.FC = () => {
               </div>
 
               <p className="mt-3 text-xs leading-5 text-gray-600">
-                Total dispatch pieces = packets × pieces per packet.
+                {unitType === 'PACKET'
+                  ? 'Dispatch pieces = packets × pieces in one packet. Price per packet = price per piece × pieces in one packet.'
+                  : 'Selling total = pieces × price per piece.'}
               </p>
 
               {materialId &&
@@ -1335,6 +1448,99 @@ const WarehousePage: React.FC = () => {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Pricing: B2B (admin only) and B2C price per piece */}
+      {tab === 'pricing' && (
+        <section className={cardClass}>
+          <div className="mb-5">
+            <h2 className="text-lg font-bold text-gray-950">Pricing</h2>
+            <p className="mt-1 text-sm text-gray-600">
+              B2B = latest purchase price from the manufacturer (admin only).
+              B2C = price per piece for franchises; used as the default at dispatch.
+              Packet price = price per piece × pieces in one packet.
+            </p>
+          </div>
+
+          {pricingLoading ? (
+            <p className="text-sm text-gray-500">Loading pricing...</p>
+          ) : pricingRows.length === 0 ? (
+            <p className="text-sm text-gray-500">No active materials.</p>
+          ) : (
+            <div className="space-y-3">
+              {pricingRows.map((row) => {
+                const perPacket = Number(row.unitsPerPacket) || 0;
+                const b2b = row.purchasePricePerPiece;
+                const draft = pricingDrafts[row.materialId] ?? '';
+                const b2c = Number(draft) || 0;
+                const changed =
+                  draft !== (row.franchiseSellingPricePerPiece != null
+                    ? String(row.franchiseSellingPricePerPiece)
+                    : '');
+                return (
+                  <div
+                    key={row.materialId}
+                    className="grid min-w-0 grid-cols-2 gap-3 rounded-xl border border-[#E3422C]/15 bg-white p-3 sm:grid-cols-3 lg:grid-cols-[minmax(0,1.5fr)_repeat(4,minmax(0,1fr))_auto] lg:items-end"
+                  >
+                    <div className="col-span-2 min-w-0 sm:col-span-3 lg:col-span-1">
+                      <p className="break-words font-bold text-gray-950">{row.materialName}</p>
+                      <p className="text-xs text-gray-500">
+                        {row.category || '—'} · {perPacket > 0 ? `${numberFormat(perPacket)} pcs/packet` : 'pcs/packet not set'}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-gray-600">B2B / piece</p>
+                      <p className="mt-1 font-semibold text-gray-950">
+                        {b2b != null ? money(b2b) : '—'}
+                      </p>
+                    </div>
+                    <label className="block min-w-0">
+                      <span className="text-xs font-medium text-gray-600">B2C / piece (₹)</span>
+                      <input
+                        type="number"
+                        min="0.01"
+                        step="0.01"
+                        value={draft}
+                        onChange={(event) =>
+                          setPricingDrafts((prev) => ({
+                            ...prev,
+                            [row.materialId]: event.target.value,
+                          }))
+                        }
+                        className={`${inputClass} mt-1 min-h-[44px]`}
+                        placeholder="Set price"
+                      />
+                    </label>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-gray-600">B2C / packet</p>
+                      <p className="mt-1 font-semibold text-gray-950">
+                        {perPacket > 0 && b2c > 0 ? money(b2c * perPacket) : '—'}
+                      </p>
+                    </div>
+                    <div className="min-w-0">
+                      <p className="text-xs font-medium text-gray-600">Margin / piece</p>
+                      <p
+                        className={`mt-1 font-semibold ${
+                          b2b != null && b2c > 0 && b2c - b2b < 0 ? 'text-red-700' : 'text-emerald-700'
+                        }`}
+                      >
+                        {b2b != null && b2c > 0 ? money(b2c - b2b) : '—'}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => savePrice(row)}
+                      disabled={!changed || savingPriceId === row.materialId}
+                      className="col-span-2 min-h-[44px] rounded-xl bg-[#E3422C] px-4 text-sm font-semibold text-white transition hover:bg-[#C93420] disabled:cursor-not-allowed disabled:opacity-40 sm:col-span-1"
+                    >
+                      {savingPriceId === row.materialId ? 'Saving...' : 'Save'}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       )}
 
       {/* Transaction history */}

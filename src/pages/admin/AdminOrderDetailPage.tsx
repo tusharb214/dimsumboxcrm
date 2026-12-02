@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from 'react';
+ import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Select from "react-select";
-import { ArrowLeft, Package, ChefHat, User, RefreshCw, Download, MapPin, Truck } from 'lucide-react';
-import { adminApi } from '../../api/services';
+import { ArrowLeft, Package, ChefHat, User, RefreshCw, Download, MapPin, Truck, Warehouse } from 'lucide-react';
+import { adminApi, warehouseApi } from '../../api/services';
 import { getFileUrl } from '../../api/client';
 import { Order, Kitchen } from '../../types';
 import StatusBadge from '../../components/common/StatusBadge';
@@ -17,6 +17,10 @@ const AdminOrderDetailPage: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [updating, setUpdating] = useState(false);
   const [addressModal, setAddressModal] = useState<{ address: string } | null>(null);
+  // Warehouse pieces available per material id (for "Send from Warehouse")
+  const [warehousePieces, setWarehousePieces] = useState<Record<number, number>>({});
+  // 'WAREHOUSE' when Warehouse is picked in the "Send from" dropdown (waiting for confirmation)
+  const [source, setSource] = useState<'' | 'WAREHOUSE'>('');
 
   const fetchOrder = async () => {
     setLoading(true);
@@ -30,6 +34,14 @@ const AdminOrderDetailPage: React.FC = () => {
       setKitchens(k.data?.data ?? []);
     } catch { toast.error('Failed to load order'); }
     finally { setLoading(false); }
+    // Warehouse stock is optional for this page; ignore failures
+    try {
+      const s: any = await warehouseApi.getStock();
+      const rows: any[] = Array.isArray(s?.data) ? s.data : (s?.data?.data ?? []);
+      const map: Record<number, number> = {};
+      rows.forEach((r) => { map[Number(r.materialId)] = Number(r.quantityPieces) || 0; });
+      setWarehousePieces(map);
+    } catch { setWarehousePieces({}); }
   };
 
   useEffect(() => { fetchOrder(); }, [orderId]);
@@ -59,6 +71,19 @@ const AdminOrderDetailPage: React.FC = () => {
     setUpdating(true);
     try { await adminApi.rejectOrder(String(order!.id)); toast.success('Order rejected!'); fetchOrder(); }
     catch { toast.error('Failed to reject'); } finally { setUpdating(false); }
+  };
+
+  const sendFromWarehouse = async () => {
+    if (!order) return;
+    setUpdating(true);
+    try {
+      await adminApi.dispatchFromWarehouse(String(order.id), {});
+      toast.success('Sent from warehouse and completed. Franchise stock updated.');
+      setSource('');
+      fetchOrder();
+    } catch (err: any) {
+      toast.error(err?.response?.data?.message || 'Failed to send from warehouse');
+    } finally { setUpdating(false); }
   };
 
   const markDelivered = async () => {
@@ -301,9 +326,14 @@ const AdminOrderDetailPage: React.FC = () => {
           <div className="card px-5 py-4 space-y-3">
             <div className="flex items-center gap-2 mb-1">
               <ChefHat className="w-4 h-4 text-emerald-400" />
-              <h2 className="text-sm font-semibold text-black">Kitchen</h2>
+              <h2 className="text-sm font-semibold text-black">Send from</h2>
             </div>
-            {order.kitchenName ? (
+            {order.fulfilledFrom === 'WAREHOUSE' ? (
+              <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                <Warehouse className="w-4 h-4 text-emerald-600" />
+                <span className="text-sm font-semibold text-emerald-600">Warehouse — sent and received</span>
+              </div>
+            ) : order.kitchenName ? (
               <div className="flex items-center gap-2 px-3 py-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
                 <ChefHat className="w-4 h-4 text-emerald-400" />
                 <span className="text-sm font-semibold text-emerald-400">{order.kitchenName}</span>
@@ -320,26 +350,35 @@ const AdminOrderDetailPage: React.FC = () => {
                   {kitchens.map(k => <option key={k.id} value={k.id}>{k.name}</option>)}
                 </select> */}
                 <Select
-                  placeholder="Search Kitchen..."
+                  placeholder="Select Warehouse or kitchen..."
                   isSearchable
+                  isDisabled={updating}
                   maxMenuHeight={300}
                   menuPlacement="auto"
                   menuPortalTarget={document.body}
                   menuShouldScrollIntoView={false}
                   value={
-                    kitchens
-                      .filter((k) => k.id === order.kitchenId)
-                      .map((k) => ({
-                        value: k.id,
-                        label: k.name,
-                      }))[0] || null
+                    source === 'WAREHOUSE'
+                      ? { value: 'WAREHOUSE', label: 'Warehouse (send and complete now)' }
+                      : null
                   }
-                  options={kitchens.map((k) => ({
-                    value: k.id,
-                    label: k.name,
-                  }))}
+                  options={[
+                    { value: 'WAREHOUSE', label: 'Warehouse (send and complete now)' },
+                    ...kitchens.map((k) => ({
+                      value: String(k.id),
+                      label: `Kitchen: ${k.name}`,
+                    })),
+                  ]}
                   onChange={(selected) => {
-                    if (selected) {
+                    if (!selected) return;
+                    if (selected.value === 'WAREHOUSE') {
+                      if (order.status !== 'ACCEPTED') {
+                        toast.error('Order must be ACCEPTED first');
+                        return;
+                      }
+                      setSource('WAREHOUSE');
+                    } else {
+                      setSource('');
                       assignKitchen(String(selected.value));
                     }
                   }}
@@ -385,6 +424,64 @@ const AdminOrderDetailPage: React.FC = () => {
                 {order.status !== 'ACCEPTED' && (
                   <p className="text-xs text-amber-400">Order must be ACCEPTED first</p>
                 )}
+
+                {/* Warehouse chosen: stock check + confirm */}
+                {source === 'WAREHOUSE' && order.status === 'ACCEPTED' && (() => {
+                  const lines = (order.items ?? []).map((item) => {
+                    const perPacket = Number(item.unitsPerPacket) || 0;
+                    const needed = perPacket * Number(item.quantity || 0);
+                    const available = warehousePieces[Number(item.materialId)] ?? 0;
+                    return { item, perPacket, needed, available };
+                  });
+                  const blocked = lines.some((l) => l.perPacket <= 0 || l.needed > l.available);
+                  return (
+                    <div className="space-y-3 rounded-xl border border-[#ffeee7] bg-[#fff8f5] p-3">
+                      <p className="text-xs text-slate-500">
+                        Pieces needed = packets × pieces per packet. On confirm, warehouse stock goes down,
+                        the franchise stock goes up and the order is marked completed.
+                      </p>
+                      <div className="space-y-1.5">
+                        {lines.map(({ item, perPacket, needed, available }) => (
+                          <div key={item.id ?? item.materialId} className="flex items-start justify-between gap-2 text-sm">
+                            <span className="min-w-0 break-words text-black">
+                              {item.materialName}
+                              <span className="block text-xs text-slate-500">
+                                {item.quantity} pkt × {perPacket > 0 ? perPacket : '?'} pcs
+                              </span>
+                            </span>
+                            <span className={`shrink-0 text-right text-xs font-semibold ${
+                              perPacket <= 0 || needed > available ? 'text-red-600' : 'text-emerald-600'
+                            }`}>
+                              {perPacket > 0 ? `${needed} needed` : 'pcs/packet not set'}
+                              <span className="block font-normal text-slate-500">{available} in warehouse</span>
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                      {blocked && (
+                        <p className="text-xs text-red-600">
+                          Not enough warehouse stock, or pieces per packet is not set for an item (Admin → Products).
+                        </p>
+                      )}
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => setSource('')}
+                          disabled={updating}
+                          className="min-h-[44px] flex-1 rounded-xl border border-[#ffeee7] text-sm font-medium text-slate-700 hover:bg-white"
+                        >
+                          Cancel
+                        </button>
+                        <button
+                          onClick={sendFromWarehouse}
+                          disabled={updating || blocked}
+                          className="min-h-[44px] flex-[2] rounded-xl bg-[#E3422C] text-sm font-semibold text-white hover:bg-[#c93a24] disabled:opacity-40"
+                        >
+                          {updating ? 'Sending...' : 'Confirm: send from warehouse'}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

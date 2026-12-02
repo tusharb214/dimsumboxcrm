@@ -1,8 +1,11 @@
-import React, { useEffect, useState } from 'react';
-import { Package, Save, AlertTriangle, Plus, Trash2, X } from 'lucide-react';
+ import React, { useEffect, useState } from 'react';
+import { Package, Save, AlertTriangle, Plus, Trash2, X, Layers } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { posSetupApi } from '../../../api/posServices';
 import { FranchiseProduct } from '../../../types/pos';
+import { LanguageProvider, useLanguage } from '../i18n/LanguageContext';
+import { LanguageToggle } from '../billing/LanguageToggle';
+import { ProductOptionsEditor } from './ProductOptionsEditor';
 
 interface Draft {
   sellingPrice: string;
@@ -11,9 +14,12 @@ interface Draft {
   lowStockThreshold: string;
   stockProductId: string;
   isRawStockProduct: boolean;
+  nameHi: string;
+  categoryHi: string;
 }
 
-const PosProductSettingsPage: React.FC = () => {
+const PosProductSettingsContent: React.FC = () => {
+  const { t } = useLanguage();
   const [products, setProducts] = useState<FranchiseProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -26,6 +32,8 @@ const PosProductSettingsPage: React.FC = () => {
   const [showAddForm, setShowAddForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newCategory, setNewCategory] = useState('');
+  const [newNameHi, setNewNameHi] = useState('');
+  const [newCategoryHi, setNewCategoryHi] = useState('');
   const [newPrice, setNewPrice] = useState('');
   const [newPieces, setNewPieces] = useState('1');
   const [newStock, setNewStock] = useState('0');
@@ -38,6 +46,8 @@ const PosProductSettingsPage: React.FC = () => {
   const [stockUpdatingId, setStockUpdatingId] = useState<number | null>(null);
   const [stockHistory, setStockHistory] = useState<any[]>([]);
   const [historyLoading, setHistoryLoading] = useState(false);
+  // Product whose option steps are being edited (null = editor closed)
+  const [optionsProduct, setOptionsProduct] = useState<FranchiseProduct | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -54,17 +64,30 @@ const PosProductSettingsPage: React.FC = () => {
           lowStockThreshold: String(p.lowStockThreshold ?? 20),
           stockProductId: p.stockProductId ? String(p.stockProductId) : '',
           isRawStockProduct: Boolean(p.isRawStockProduct),
+          nameHi: p.nameHi ?? '',
+          categoryHi: p.categoryHi ?? '',
         };
       });
       setDrafts(d);
     } catch {
-      toast.error('Failed to load products');
+      toast.error(t('settings.toast.loadFailed'));
     } finally {
       setLoading(false);
     }
   };
 
   useEffect(() => { load(); }, []);
+
+  // Refreshes the product list (e.g. option step counts) without the loading
+  // skeleton and without resetting unsaved edits in the product cards.
+  const refreshProductsOnly = async () => {
+    try {
+      const res = await posSetupApi.getAllProducts();
+      setProducts((res.data as any)?.data ?? []);
+    } catch {
+      // Keep the current list; the next full load will catch up.
+    }
+  };
 
   const updateDraft = (
     id: number,
@@ -82,9 +105,9 @@ const PosProductSettingsPage: React.FC = () => {
     try {
       await posSetupApi.updateProduct(p.id, { isAvailable: !p.isAvailable });
       setProducts(prev => prev.map(x => x.id === p.id ? { ...x, isAvailable: !p.isAvailable } : x));
-      toast.success(!p.isAvailable ? 'Product enabled for POS' : 'Product disabled from POS');
+      toast.success(!p.isAvailable ? t('settings.toast.enabled') : t('settings.toast.disabled'));
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to update product');
+      toast.error(err?.response?.data?.message || t('settings.toast.updateFailed'));
     }
   };
 
@@ -100,15 +123,15 @@ const PosProductSettingsPage: React.FC = () => {
       : null;
 
     if (isNaN(sellingPrice) || sellingPrice <= 0) {
-      return toast.error('Enter a valid selling price');
+      return toast.error(t('settings.toast.invalidPrice'));
     }
 
     if (isNaN(piecesPerPlate) || piecesPerPlate <= 0) {
-      return toast.error('Enter valid pieces per plate');
+      return toast.error(t('settings.toast.invalidPieces'));
     }
 
     if (isNaN(unitsPerPacket) || unitsPerPacket <= 0) {
-      return toast.error('Enter valid units per packet');
+      return toast.error(t('settings.toast.invalidUnits'));
     }
 
     setSavingId(p.id);
@@ -121,11 +144,13 @@ const PosProductSettingsPage: React.FC = () => {
         unitsPerPacket,
         stockProductId,
         isRawStockProduct: draft.isRawStockProduct,
+        nameHi: draft.nameHi.trim() || null,
+        categoryHi: draft.categoryHi.trim() || null,
       });
       await load();
-      toast.success(`${p.name} updated`);
+      toast.success(t('settings.toast.updated', { name: p.name }));
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to update product');
+      toast.error(err?.response?.data?.message || t('settings.toast.updateFailed'));
     } finally {
       setSavingId(null);
     }
@@ -139,20 +164,20 @@ const PosProductSettingsPage: React.FC = () => {
       await load(); // refresh full list with drafts rebuilt
       const after = (res.data as any)?.data?.length ?? before;
       const newCount = after - before;
-      toast.success(newCount > 0 ? `${newCount} new product(s) added` : 'No new products to sync');
+      toast.success(newCount > 0 ? t('settings.toast.synced', { count: newCount }) : t('settings.toast.nothingToSync'));
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to sync products');
+      toast.error(err?.response?.data?.message || t('settings.toast.syncFailed'));
     } finally {
       setSyncing(false);
     }
   };
 
   const addCustomProduct = async () => {
-    if (!newName.trim()) return toast.error('Enter a product name');
+    if (!newName.trim()) return toast.error(t('settings.toast.enterName'));
     const price = parseFloat(newPrice);
-    if (isNaN(price) || price <= 0) return toast.error('Enter a valid selling price');
+    if (isNaN(price) || price <= 0) return toast.error(t('settings.toast.invalidPrice'));
     const pieces = parseInt(newPieces, 10);
-    if (isNaN(pieces) || pieces <= 0) return toast.error('Enter valid pieces per plate');
+    if (isNaN(pieces) || pieces <= 0) return toast.error(t('settings.toast.invalidPieces'));
     const stock = parseInt(newStock, 10);
     const threshold = parseInt(newThreshold, 10);
 
@@ -165,28 +190,31 @@ const PosProductSettingsPage: React.FC = () => {
         piecesPerPlate: pieces,
         stockPieces: isNaN(stock) ? 0 : stock,
         lowStockThreshold: isNaN(threshold) ? 20 : threshold,
+        nameHi: newNameHi.trim() || null,
+        categoryHi: newCategoryHi.trim() || null,
       });
-      toast.success(`${newName.trim()} added`);
+      toast.success(t('settings.toast.added', { name: newName.trim() }));
       setNewName(''); setNewCategory(''); setNewPrice('');
+      setNewNameHi(''); setNewCategoryHi('');
       setNewPieces('1'); setNewStock('0'); setNewThreshold('20');
       setShowAddForm(false);
       await load();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to add product');
+      toast.error(err?.response?.data?.message || t('settings.toast.addFailed'));
     } finally {
       setAdding(false);
     }
   };
 
   const deleteProduct = async (p: FranchiseProduct) => {
-    if (!window.confirm(`Delete "${p.name}"? This cannot be undone.`)) return;
+    if (!window.confirm(t('settings.confirmDelete', { name: p.name }))) return;
     setDeletingId(p.id);
     try {
       await posSetupApi.deleteProduct(p.id);
       setProducts(prev => prev.filter(x => x.id !== p.id));
-      toast.success(`${p.name} deleted`);
+      toast.success(t('settings.toast.deleted', { name: p.name }));
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Failed to delete product');
+      toast.error(err?.response?.data?.message || t('settings.toast.deleteFailed'));
     } finally {
       setDeletingId(null);
     }
@@ -196,7 +224,7 @@ const PosProductSettingsPage: React.FC = () => {
     const packets = parseInt(stockPackets[p.id] || '', 10);
 
     if (isNaN(packets) || packets <= 0) {
-      return toast.error('Enter valid packets');
+      return toast.error(t('settings.toast.invalidPackets'));
     }
 
     setStockUpdatingId(p.id);
@@ -217,10 +245,10 @@ const PosProductSettingsPage: React.FC = () => {
         [p.id]: '',
       }));
 
-      toast.success(`${packets} packet(s) stock added`);
+      toast.success(t('settings.toast.stockAdded', { count: packets }));
     } catch (err: any) {
       toast.error(
-        err?.response?.data?.message || 'Failed to add stock'
+        err?.response?.data?.message || t('settings.toast.stockAddFailed')
       );
     } finally {
       setStockUpdatingId(null);
@@ -242,7 +270,7 @@ const PosProductSettingsPage: React.FC = () => {
     const packets = Math.floor(pieces / unitsPerPacket);
     const loose = pieces % unitsPerPacket;
 
-    return `${packets} Packets + ${loose} Pieces`;
+    return t('settings.stockLabel', { packets, loose });
   };
   const isLow = (p: FranchiseProduct) =>
     (p.stockPieces ?? 0) <= (p.lowStockThreshold ?? 20);
@@ -256,29 +284,30 @@ const PosProductSettingsPage: React.FC = () => {
   }
 
   return (
-    <div className="space-y-4 animate-[fadeIn_0.3s_ease-out]">
+    <div className="space-y-4 animate-[fadeIn_0.3s_ease-out] overflow-x-hidden">
       <div className="flex items-start justify-between flex-wrap gap-2">
-        <div>
+        <div className="min-w-0">
           <h2 className="text-lg font-bold text-black flex items-center gap-2">
-            <Package className="w-5 h-5 text-[#E3422C]" /> POS Settings — Products
+            <Package className="w-5 h-5 text-[#E3422C]" /> {t('settings.title')}
           </h2>
           <p className="text-xs text-slate-500 mt-1">
-            Enable/disable products for billing, set your own selling price, and set pieces per plate for accurate stock tracking.
+            {t('settings.subtitle')}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap shrink-0">
+          <LanguageToggle />
           <button
             onClick={() => setShowAddForm(v => !v)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#fdece8] text-[#E3422C] border border-[#f3c9be] hover:bg-[#fbdcd4] transition-all"
+            className="min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#fdece8] text-[#E3422C] border border-[#f3c9be] hover:bg-[#fbdcd4] transition-all"
           >
-            <Plus className="w-3.5 h-3.5" /> Add Product
+            <Plus className="w-3.5 h-3.5" /> {t('settings.addProduct')}
           </button>
           <button
             onClick={syncNewProducts}
             disabled={syncing}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 transition-all"
+            className="min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-50 transition-all"
           >
-            {syncing ? 'Syncing...' : 'Sync From Admin'}
+            {syncing ? t('settings.syncing') : t('settings.syncFromAdmin')}
           </button>
         </div>
       </div>
@@ -286,30 +315,40 @@ const PosProductSettingsPage: React.FC = () => {
       {showAddForm && (
         <div className="card p-4 border border-[#f3c9be] space-y-3">
           <div className="flex items-center justify-between">
-            <p className="text-sm font-bold text-black">New Custom Product</p>
-            <button onClick={() => setShowAddForm(false)} className="text-slate-500 hover:text-black">
+            <p className="text-sm font-bold text-black">{t('settings.newCustomProduct')}</p>
+            <button onClick={() => setShowAddForm(false)} className="min-w-[44px] min-h-[44px] flex items-center justify-center text-slate-500 hover:text-black">
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <div>
-              <label className="text-xs text-slate-500 mb-1 block">Product Name *</label>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.productNameRequired')}</label>
               <input value={newName} onChange={e => setNewName(e.target.value)}
-                placeholder="e.g. Water Bottle" className="input-field w-full text-sm" />
+                placeholder={t('settings.productNamePlaceholder')} className="input-field w-full text-sm" />
             </div>
             <div>
-              <label className="text-xs text-slate-500 mb-1 block">Category</label>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.category')}</label>
               <input value={newCategory} onChange={e => setNewCategory(e.target.value)}
-                placeholder="e.g. Beverages" className="input-field w-full text-sm" />
+                placeholder={t('settings.categoryPlaceholder')} className="input-field w-full text-sm" />
             </div>
             <div>
-              <label className="text-xs text-slate-500 mb-1 block">Selling Price (₹) *</label>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.nameHi')}</label>
+              <input value={newNameHi} onChange={e => setNewNameHi(e.target.value)} lang="hi"
+                placeholder={t('settings.hindiPlaceholder')} className="input-field w-full text-sm" />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.categoryHi')}</label>
+              <input value={newCategoryHi} onChange={e => setNewCategoryHi(e.target.value)} lang="hi"
+                placeholder={t('settings.hindiPlaceholder')} className="input-field w-full text-sm" />
+            </div>
+            <div>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.sellingPriceRequired')}</label>
               <input type="number" value={newPrice} onChange={e => setNewPrice(e.target.value)}
                 placeholder="e.g. 20" className="input-field w-full text-sm" />
             </div>
             <div>
               <label className="text-xs text-slate-500 mb-1 block">
-                Pieces / Plate *
+                {t('settings.piecesPerPlateRequired')}
               </label>
               <input
                 type="number"
@@ -323,33 +362,33 @@ const PosProductSettingsPage: React.FC = () => {
 
 
             <div>
-              <label className="text-xs text-slate-500 mb-1 block">Opening Stock (pieces)</label>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.openingStock')}</label>
               <input type="number" value={newStock} onChange={e => setNewStock(e.target.value)}
                 placeholder="e.g. 0" className="input-field w-full text-sm" />
             </div>
             <div>
-              <label className="text-xs text-slate-500 mb-1 block">Low Stock Alert Below</label>
+              <label className="text-xs text-slate-500 mb-1 block">{t('settings.lowStockAlert')}</label>
               <input type="number" value={newThreshold} onChange={e => setNewThreshold(e.target.value)}
                 placeholder="e.g. 20" className="input-field w-full text-sm" />
             </div>
           </div>
 
           <p className="text-xs text-slate-500">
-            This product is added directly into your product list — same as admin-dispatched products (stock, low-stock alerts, and pieces-per-plate all apply).
+            {t('settings.addFormHelp')}
           </p>
           <button
             onClick={addCustomProduct}
             disabled={adding}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 transition-all"
+            className="min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 transition-all"
           >
-            {adding ? 'Adding...' : 'Add Product'}
+            {adding ? t('settings.adding') : t('settings.addProduct')}
           </button>
         </div>
       )}
 
       {products.length === 0 ? (
         <div className="card p-8 text-center text-slate-500 text-sm">
-          No products found. Import products from POS Setup first.
+          {t('settings.noProducts')}
         </div>
       ) : (
         <div className="space-y-3">
@@ -359,49 +398,73 @@ const PosProductSettingsPage: React.FC = () => {
               piecesPerPlate: '1',
               unitsPerPacket: '1',
               lowStockThreshold: '20',
-              stockProductId: ''
+              stockProductId: '',
+              isRawStockProduct: false,
+              nameHi: '',
+              categoryHi: '',
             };
             const low = isLow(p);
             return (
               <div key={p.id} className={`card p-4 border ${low ? 'border-red-300' : 'border-slate-200'}`}>
                 <div className="flex items-center justify-between mb-3 flex-wrap gap-2">
-                  <div>
-                    <p className="text-sm font-bold text-black">{p.name}</p>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-black break-words">{p.name}</p>
                     <p className="text-xs text-slate-500">{p.category}{p.brand ? ` · ${p.brand}` : ''}</p>
                   </div>
                   <div className="flex items-center gap-3 flex-wrap">
                     {low && (
                       <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-red-600 border border-red-200">
-                        <AlertTriangle className="w-3 h-3" /> Low Stock
+                        <AlertTriangle className="w-3 h-3" /> {t('settings.lowStock')}
                       </span>
                     )}
+                    <button
+                      onClick={() => setOptionsProduct(p)}
+                      className="min-h-[44px] flex items-center gap-1.5 px-3 rounded-lg text-xs font-medium bg-[#fdece8] text-[#E3422C] border border-[#f3c9be] hover:bg-[#fbdcd4] transition-all"
+                    >
+                      <Layers className="w-3.5 h-3.5" /> {t('settings.options')}
+                      {p.optionGroups && p.optionGroups.length > 0 ? ` (${p.optionGroups.length})` : ''}
+                    </button>
                     <button
                       onClick={() => toggleAvailable(p)}
                       className={`relative w-11 h-6 rounded-full transition-colors ${p.isAvailable ? 'bg-emerald-500' : 'bg-slate-300'}`}
                     >
                       <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full transition-transform ${p.isAvailable ? 'translate-x-5' : ''}`} />
                     </button>
-                    <span className="text-xs text-slate-500 w-16">{p.isAvailable ? 'Enabled' : 'Disabled'}</span>
+                    <span className="text-xs text-slate-500 w-16">{p.isAvailable ? t('settings.enabled') : t('settings.disabled')}</span>
                     <button
                       onClick={() => deleteProduct(p)}
                       disabled={deletingId === p.id}
-                      className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
-                      title="Delete product"
+                      className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg text-red-600 hover:bg-red-50 disabled:opacity-50 transition-colors"
+                      title={t('settings.deleteProduct')}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
+                <div className="grid grid-cols-1 min-[400px]:grid-cols-2 sm:grid-cols-4 gap-2 mb-3">
                   <div>
-                    <label className="text-xs text-slate-500 mb-1 block">Selling Price (₹)</label>
+                    <label className="text-xs text-slate-500 mb-1 block">{t('settings.nameHi')}</label>
+                    <input value={draft.nameHi} lang="hi"
+                      onChange={e => updateDraft(p.id, 'nameHi', e.target.value)}
+                      placeholder={p.name}
+                      className="input-field w-full text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 mb-1 block">{t('settings.categoryHi')}</label>
+                    <input value={draft.categoryHi} lang="hi"
+                      onChange={e => updateDraft(p.id, 'categoryHi', e.target.value)}
+                      placeholder={p.category}
+                      className="input-field w-full text-sm" />
+                  </div>
+                  <div>
+                    <label className="text-xs text-slate-500 mb-1 block">{t('settings.sellingPrice')}</label>
                     <input type="number" value={draft.sellingPrice}
                       onChange={e => updateDraft(p.id, 'sellingPrice', e.target.value)}
                       className="input-field w-full text-sm" />
                   </div>
                   <div>
-                    <label className="text-xs text-slate-500 mb-1 block">Pieces / Plate</label>
+                    <label className="text-xs text-slate-500 mb-1 block">{t('settings.piecesPerPlate')}</label>
                     <input type="number" value={draft.piecesPerPlate}
                       onChange={e => updateDraft(p.id, 'piecesPerPlate', e.target.value)}
                       className="input-field w-full text-sm" />
@@ -409,16 +472,16 @@ const PosProductSettingsPage: React.FC = () => {
 
                   <div>
                     <label className="text-xs text-slate-500 mb-1 block">
-                      {draft.stockProductId ? 'Stock Unit' : 'Pieces / Packet'}
+                      {draft.stockProductId ? t('settings.stockUnit') : t('settings.piecesPerPacket')}
                     </label>
 
                     {draft.stockProductId ? (
                       <div className="input-field w-full text-sm bg-slate-100 text-slate-500">
-                        1 Packet = {
-                          products.find(
+                        {t('settings.packetEquals', {
+                          count: products.find(
                             x => x.id === Number(draft.stockProductId)
-                          )?.unitsPerPacket ?? 1
-                        } Pieces
+                          )?.unitsPerPacket ?? 1,
+                        })}
                       </div>
                     ) : (
                       <input
@@ -433,7 +496,7 @@ const PosProductSettingsPage: React.FC = () => {
                     )}
                   </div>
                   <div>
-                    <label className="text-xs text-slate-500 mb-1 block">Low Stock Alert Below</label>
+                    <label className="text-xs text-slate-500 mb-1 block">{t('settings.lowStockAlert')}</label>
                     <input type="number" value={draft.lowStockThreshold}
                       onChange={e => updateDraft(p.id, 'lowStockThreshold', e.target.value)}
                       className="input-field w-full text-sm" />
@@ -441,7 +504,7 @@ const PosProductSettingsPage: React.FC = () => {
 
                   <div>
                     <label className="block text-xs font-medium text-slate-300 mb-1">
-                      Raw Stock Product
+                      {t('settings.rawStockProduct')}
                     </label>
 
                     <label className="flex items-center gap-2 cursor-pointer">
@@ -454,14 +517,14 @@ const PosProductSettingsPage: React.FC = () => {
                         className="h-4 w-4"
                       />
                       <span className="text-sm text-slate-300">
-                        Use as raw stock
+                        {t('settings.useAsRawStock')}
                       </span>
                     </label>
                   </div>
 
                   <div>
                     <label className="text-xs text-slate-500 mb-1 block">
-                      Stock Mapping
+                      {t('settings.stockMapping')}
                     </label>
 
                     <select
@@ -471,7 +534,7 @@ const PosProductSettingsPage: React.FC = () => {
                       }
                       className="input-field w-full text-sm"
                     >
-                      <option value="">Own Stock</option>
+                      <option value="">{t('settings.ownStock')}</option>
 
                       {products
                         .filter(
@@ -489,7 +552,7 @@ const PosProductSettingsPage: React.FC = () => {
 
                   <div>
                     <label className="text-xs text-slate-500 mb-1 block">
-                      Current Stock
+                      {t('settings.currentStock')}
                     </label>
 
                     <p
@@ -506,7 +569,7 @@ const PosProductSettingsPage: React.FC = () => {
 
                     {p.stockUpdatedAt && (
                       <p className="text-[11px] text-slate-400 mt-1">
-                        Updated:{' '}
+                        {t('settings.updated')}{' '}
                         {new Date(p.stockUpdatedAt).toLocaleString('en-IN', {
                           day: '2-digit',
                           month: 'short',
@@ -520,7 +583,7 @@ const PosProductSettingsPage: React.FC = () => {
 
                   <div>
                     <label className="text-xs text-slate-500 mb-1 block">
-                      Add Stock (Packets)
+                      {t('settings.addStockPackets')}
                     </label>
 
                     <div className="flex gap-2">
@@ -534,25 +597,25 @@ const PosProductSettingsPage: React.FC = () => {
                             [p.id]: e.target.value,
                           }))
                         }
-                        placeholder="Packets"
+                        placeholder={t('settings.packetsPlaceholder')}
                         className="input-field w-full text-sm"
                       />
 
                       <button
                         onClick={() => addStock(p)}
                         disabled={stockUpdatingId === p.id}
-                        className="px-3 py-2 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 whitespace-nowrap"
+                        className="min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 whitespace-nowrap"
                       >
-                        {stockUpdatingId === p.id ? 'Adding...' : 'Add'}
+                        {stockUpdatingId === p.id ? t('settings.adding') : t('settings.add')}
                       </button>
                     </div>
 
                     <p className="text-[11px] text-slate-400 mt-1">
-                      1 packet = {
-                        p.stockProductId
+                      {t('settings.packetEquals', {
+                        count: p.stockProductId
                           ? products.find(x => x.id === p.stockProductId)?.unitsPerPacket ?? 1
-                          : p.unitsPerPacket ?? 1
-                      } pieces
+                          : p.unitsPerPacket ?? 1,
+                      })}
                     </p>
                   </div>
                 </div>
@@ -561,10 +624,10 @@ const PosProductSettingsPage: React.FC = () => {
                   <button
                     onClick={() => saveProduct(p)}
                     disabled={savingId === p.id}
-                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 transition-all"
+                    className="min-h-[44px] flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 transition-all"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    {savingId === p.id ? 'Saving...' : 'Save Changes'}
+                    {savingId === p.id ? t('settings.saving') : t('settings.saveChanges')}
                   </button>
                 </div>
               </div>
@@ -572,8 +635,23 @@ const PosProductSettingsPage: React.FC = () => {
           })}
         </div>
       )}
+
+      {optionsProduct && (
+        <ProductOptionsEditor
+          product={optionsProduct}
+          onClose={() => setOptionsProduct(null)}
+          onChanged={refreshProductsOnly}
+        />
+      )}
     </div>
   );
 };
+
+// Wrapped in LanguageProvider so the EN / HI choice (saved in localStorage) applies here too.
+const PosProductSettingsPage: React.FC = () => (
+  <LanguageProvider>
+    <PosProductSettingsContent />
+  </LanguageProvider>
+);
 
 export default PosProductSettingsPage;

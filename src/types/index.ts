@@ -55,6 +55,8 @@ export type OrderStatus =
   priceAtOrder?: number;
   price?: number;
   lineTotal?: number;
+  // Pieces in one packet (from the material)
+  unitsPerPacket?: number;
 }
 export type PaymentStatus = 'PENDING' | 'PARTIAL' | 'PAID' | 'CONFIRMED';
 export interface Order {
@@ -79,6 +81,8 @@ export interface Order {
   paymentStatus?: PaymentStatus;
 amountPaid?: number;
 amountRemaining?: number;
+  // WAREHOUSE when sent directly from warehouse stock; empty = kitchen flow
+  fulfilledFrom?: string | null;
 }
 
  
@@ -132,6 +136,3 @@ export interface PaginationState {
   limit: number;
   total: number;
 }
-
-
- 

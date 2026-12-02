@@ -1,6 +1,4 @@
- 
-
-export interface RestaurantDetailsPayload {
+ export interface RestaurantDetailsPayload {
   outletName: string;
   address: string;
   gstNumber?: string;
@@ -43,7 +41,51 @@ export interface RestaurantTable {
   stockProductId?: number;
   lowStockThreshold?: number;
   isRawStockProduct?: boolean;
+  // Hindi overrides for menu data — empty means "show English".
+  nameHi?: string | null;
+  categoryHi?: string | null;
+  // Stock of the product that is actually consumed (this product, or its mapped stockProduct).
+  effectiveStockPieces?: number;
+  // Step-based options; only present when the product has option steps.
+  optionGroups?: ProductOptionGroup[];
 } 
+
+// ─── PRODUCT OPTIONS (step-based choices) ───────────────────────────
+// A group with parentOptionId is shown only after that option is chosen.
+export interface ProductOption {
+  id: number;
+  groupId: number;
+  label: string;
+  labelHi?: string | null;
+  priceDelta: number;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface ProductOptionGroup {
+  id: number;
+  productId: number;
+  title: string;
+  titleHi?: string | null;
+  sortOrder: number;
+  required: boolean;
+  parentOptionId?: number | null;
+  options: ProductOption[];
+}
+
+export interface ProductOptionGroupPayload {
+  title: string;
+  titleHi?: string | null;
+  required: boolean;
+  parentOptionId?: number | null;
+}
+
+export interface ProductOptionPayload {
+  label: string;
+  labelHi?: string | null;
+  priceDelta: number;
+  active: boolean;
+}
 
  export interface UpdateFranchiseProductPayload {
   sellingPrice?: number;
@@ -53,6 +95,8 @@ export interface RestaurantTable {
   unitsPerPacket?: number;
   stockProductId?: number | null;
   isRawStockProduct?: boolean;
+  nameHi?: string | null;
+  categoryHi?: string | null;
 }
 
  export interface CreateFranchiseProductPayload {
@@ -64,6 +108,8 @@ export interface RestaurantTable {
   stockPieces?: number;
   lowStockThreshold?: number;
   stockProductId?: number | null;
+  nameHi?: string | null;
+  categoryHi?: string | null;
 }
 
  export interface AddStockPayload {
@@ -80,13 +126,28 @@ export interface StockHistoryEntry {
 }
  // Billing cart line item — built from a real FranchiseProduct, never mock data.
 // materialId is optional — franchise-created products (no admin Material link) won't have one.
+// sellingPrice is the unit price including the price deltas of the chosen options.
+// The same product with different choices is a separate line (different lineKey).
 export interface CartItem {
+  lineKey: string;
   productId: number;
   materialId?: number;
   name: string;
+  nameHi?: string | null;
   category: string;
   sellingPrice: number;
   quantity: number;
+  optionIds: number[];
+  optionPath: CartOptionSelection[];
+  // Stock tracking: the product whose stock is consumed and pieces used per plate.
+  stockOwnerId: number;
+  piecesPerPlate: number;
+}
+
+export interface CartOptionSelection {
+  optionId: number;
+  label: string;
+  labelHi?: string | null;
 }
 
 // ─── BILLING: Customer Selection ───────────────────────────────────
@@ -110,6 +171,8 @@ export type PaymentMethod = 'CASH' | 'UPI' | 'CARD';
 export interface PosCheckoutItem {
   productId: number;
   quantity: number;
+  // Chosen option ids, in step order. Omitted / empty for products without options.
+  optionIds?: number[];
 }
 
  export interface PosCheckoutPayload {
@@ -128,9 +191,13 @@ export interface PosCheckoutItem {
 export interface PosOrderItemResult {
   productId: number;
   name: string;
+  nameHi?: string | null;
   quantity: number;
   priceAtSale: number;
   lineTotal: number;
+  // Chosen option labels joined with " - ", e.g. "Kurkure - Peri Peri".
+  optionSummary?: string | null;
+  optionSummaryHi?: string | null;
 }
 
  

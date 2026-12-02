@@ -183,8 +183,12 @@ const AdminProductsPage: React.FC = () => {
                     <td className="table-td text-black/60">{product.brand || '—'}</td>
                     {/* <td className="table-td font-semibold text-white">₹{product.costPerItem}</td> */}
                     <td className="table-td font-semibold text-black">
-  ₹{product.costPerItem}
-  {product.unitsPerPacket ? <span className="block text-xs text-black/50 font-normal">{product.unitsPerPacket} pcs/packet</span> : null}
+  ₹{product.costPerItem} <span className="text-xs text-black/50 font-normal">/ packet</span>
+  {product.unitsPerPacket ? (
+    <span className="block text-xs text-black/50 font-normal">
+      ₹{(Number(product.costPerItem) / product.unitsPerPacket).toFixed(2)} / pc · {product.unitsPerPacket} pcs/packet
+    </span>
+  ) : null}
 </td>
                     <td className="table-td">
                       <StatusBadge status={product.isActive ? 'ACTIVE' : 'INACTIVE'} />
@@ -259,7 +263,7 @@ const AdminProductsPage: React.FC = () => {
             </div>
           </div>
           <div>
-            <label className="label">Price (₹) per Packet*</label>
+            <label className="label">Franchise (B2C) price (₹) per Packet*</label>
             <input
               type="number"
               className="input-field"
@@ -267,6 +271,12 @@ const AdminProductsPage: React.FC = () => {
               value={form.costPerItem}
               onChange={e => setForm(f => ({ ...f, costPerItem: e.target.value }))}
             />
+            {Number(form.costPerItem) > 0 && Number(form.unitsPerPacket) > 0 && (
+              <p className="mt-1 text-xs text-black/50">
+                = ₹{(Number(form.costPerItem) / Number(form.unitsPerPacket)).toFixed(2)} per piece
+                (same as B2C price in Warehouse → Pricing)
+              </p>
+            )}
           </div>
           <div>
             <label className="label">Pieces per Packet</label>
