@@ -619,7 +619,7 @@ const WarehousePage: React.FC = () => {
         notes: notes.trim() || undefined,
       });
 
-      toast.success(`${quantityLabel(count)} dispatched successfully.`);
+      toast.success(`${quantityLabel(count)} dispatched to the franchise warehouse.`);
 
       resetForm();
       await loadData();
@@ -1282,7 +1282,8 @@ const WarehousePage: React.FC = () => {
                 Dispatch to Franchise
               </h2>
               <p className="mt-1 text-sm text-gray-600">
-                Select a material and destination before dispatching stock.
+                Select a material and franchise. Stock goes into that franchise's own warehouse;
+                the franchise then moves it to its store with "Take to Store".
               </p>
             </div>
 

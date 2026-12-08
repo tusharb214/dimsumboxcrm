@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+ import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
  import {
@@ -20,6 +20,7 @@ const navItems: Record<UserRole, { label: string; icon: React.ElementType; path:
     { label: 'Dashboard',     icon: LayoutDashboard, path: '/dashboard' },
     { label: 'POS',           icon: Store,           path: '/dashboard/pos' },
     { label: 'POS Settings',  icon: Settings,        path: '/dashboard/pos/settings' },
+    { label: 'My Warehouse',  icon: Boxes,           path: '/dashboard/warehouse' },
     { label: 'Place Order',   icon: ShoppingBag,     path: '/dashboard/order' },
     { label: 'My Orders',     icon: ClipboardList,   path: '/dashboard/orders' },
     { label: 'Daily Sales',   icon: TrendingUp,      path: '/dashboard/sales' },

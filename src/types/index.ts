@@ -136,3 +136,60 @@ export interface PaginationState {
   limit: number;
   total: number;
 }
+
+// ─── FRANCHISE WAREHOUSE ──────────────────────────────────────────
+export interface FranchiseWarehouseStock {
+  materialId: number;
+  materialName: string;
+  category?: string;
+  unitsPerPacket: number;
+  quantityPieces: number;      // remaining in warehouse
+  fullPackets: number;
+  loosePieces: number;
+  totalInPieces: number;       // total bought
+  totalToStorePieces: number;  // total sent to store
+  avgPricePerPiece: number;    // B2C
+  stockValue: number;
+  updatedAt?: string;
+}
+
+export type FranchiseWarehouseTxnType = 'PURCHASE_IN' | 'TO_STORE' | 'ADJUSTMENT';
+
+export interface FranchiseWarehouseTxn {
+  id: number;
+  type: FranchiseWarehouseTxnType;
+  materialId: number;
+  materialName: string;
+  packets?: number | null;
+  pieces: number;              // + in, - out
+  pricePerPiece?: number | null;
+  totalAmount?: number | null;
+  orderId?: number | null;
+  balanceAfter: number;
+  note?: string | null;
+  createdByName?: string | null;
+  createdAt: string;
+}
+
+export interface DailyToStore {
+  date: string;
+  materialId: number;
+  materialName: string;
+  unitsPerPacket: number;
+  pieces: number;
+  fullPackets: number;
+  loosePieces: number;
+}
+
+export interface TakeToStorePayload {
+  materialId: number;
+  unitType: 'PACKET' | 'PIECE';
+  quantity: number;
+  note?: string;
+}
+
+export interface FranchiseWarehouseAdjustPayload {
+  materialId: number;
+  pieces: number;
+  note: string;
+}

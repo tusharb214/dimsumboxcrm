@@ -1,4 +1,4 @@
-import React from 'react';
+ import React from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from 'react-hot-toast';
 import { AuthProvider } from './context/AuthContext';
@@ -16,6 +16,7 @@ import PlaceOrderPage from './pages/user/PlaceOrderPage';
 import UserAnalyticsPage from './pages/user/UserAnalyticsPage';
 import NotificationsPage from './pages/user/NotificationsPage';
 import DailySalesPage from './pages/user/DailySalesPage';
+import MyWarehousePage from './pages/user/MyWarehousePage';
 import { PosSetupWizard } from './pages/pos/setup/PosSetupWizard';
 import { PosEntry } from './pages/pos/PosEntry';
 import PosProductSettingsPage from './pages/pos/settings/PosProductSettingsPage';
@@ -82,6 +83,7 @@ const App: React.FC = () => (
       <Route path="pos/setup" element={<PosSetupWizard />} />
           <Route path="pos" element={<PosEntry />} />
           <Route path="pos/settings" element={<PosProductSettingsPage />} />
+          <Route path="warehouse" element={<MyWarehousePage />} />
         </Route>
 
         <Route path="/admin" element={<ProtectedRoute allowedRoles={['ADMIN']}><DashboardLayout /></ProtectedRoute>}>

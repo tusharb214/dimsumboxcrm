@@ -6,6 +6,7 @@ import { FranchiseProduct } from '../../../types/pos';
 import { LanguageProvider, useLanguage } from '../i18n/LanguageContext';
 import { LanguageToggle } from '../billing/LanguageToggle';
 import { ProductOptionsEditor } from './ProductOptionsEditor';
+import { useNavigate } from 'react-router-dom';
 
 interface Draft {
   sellingPrice: string;
@@ -20,6 +21,7 @@ interface Draft {
 
 const PosProductSettingsContent: React.FC = () => {
   const { t } = useLanguage();
+  const navigate = useNavigate();
   const [products, setProducts] = useState<FranchiseProduct[]>([]);
   const [loading, setLoading] = useState(true);
   const [savingId, setSavingId] = useState<number | null>(null);
@@ -581,43 +583,69 @@ const PosProductSettingsContent: React.FC = () => {
                     )}
                   </div>
 
-                  <div>
-                    <label className="text-xs text-slate-500 mb-1 block">
-                      {t('settings.addStockPackets')}
-                    </label>
+                  {(() => {
+                    // Material stock comes only from the franchise warehouse
+                    const stockTarget = p.stockProductId
+                      ? products.find(x => x.id === p.stockProductId) ?? p
+                      : p;
+                    if (stockTarget.materialId) {
+                      return (
+                        <div>
+                          <label className="text-xs text-slate-500 mb-1 block">
+                            {t('settings.addStockPackets')}
+                          </label>
+                          <button
+                            onClick={() => navigate('/dashboard/warehouse')}
+                            className="min-h-[44px] w-full px-3 py-2 rounded-lg text-xs font-medium border border-[#E3422C] text-[#E3422C] bg-white hover:bg-[#E3422C] hover:text-white transition-all"
+                          >
+                            {t('settings.takeFromWarehouse')}
+                          </button>
+                          <p className="text-[11px] text-slate-400 mt-1">
+                            {t('settings.stockFromWarehouse')}
+                          </p>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div>
+                        <label className="text-xs text-slate-500 mb-1 block">
+                          {t('settings.addStockPackets')}
+                        </label>
 
-                    <div className="flex gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        value={stockPackets[p.id] || ''}
-                        onChange={e =>
-                          setStockPackets(prev => ({
-                            ...prev,
-                            [p.id]: e.target.value,
-                          }))
-                        }
-                        placeholder={t('settings.packetsPlaceholder')}
-                        className="input-field w-full text-sm"
-                      />
+                        <div className="flex gap-2">
+                          <input
+                            type="number"
+                            min="1"
+                            value={stockPackets[p.id] || ''}
+                            onChange={e =>
+                              setStockPackets(prev => ({
+                                ...prev,
+                                [p.id]: e.target.value,
+                              }))
+                            }
+                            placeholder={t('settings.packetsPlaceholder')}
+                            className="input-field w-full text-sm"
+                          />
 
-                      <button
-                        onClick={() => addStock(p)}
-                        disabled={stockUpdatingId === p.id}
-                        className="min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {stockUpdatingId === p.id ? t('settings.adding') : t('settings.add')}
-                      </button>
-                    </div>
+                          <button
+                            onClick={() => addStock(p)}
+                            disabled={stockUpdatingId === p.id}
+                            className="min-h-[44px] px-3 py-2 rounded-lg text-xs font-medium bg-[#E3422C] text-white hover:bg-[#c93a24] disabled:opacity-50 whitespace-nowrap"
+                          >
+                            {stockUpdatingId === p.id ? t('settings.adding') : t('settings.add')}
+                          </button>
+                        </div>
 
-                    <p className="text-[11px] text-slate-400 mt-1">
-                      {t('settings.packetEquals', {
-                        count: p.stockProductId
-                          ? products.find(x => x.id === p.stockProductId)?.unitsPerPacket ?? 1
-                          : p.unitsPerPacket ?? 1,
-                      })}
-                    </p>
-                  </div>
+                        <p className="text-[11px] text-slate-400 mt-1">
+                          {t('settings.packetEquals', {
+                            count: p.stockProductId
+                              ? products.find(x => x.id === p.stockProductId)?.unitsPerPacket ?? 1
+                              : p.unitsPerPacket ?? 1,
+                          })}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </div>
 
                 <div className="flex justify-end">

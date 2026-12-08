@@ -7,6 +7,8 @@ import {
   CreateOrderPayload,
   CreateKitchenPayload,
   CreateUserPayload,
+  TakeToStorePayload,
+  FranchiseWarehouseAdjustPayload,
 } from '../types';
 
 // ─── AUTH ─────────────────────────────────────────────────────────
@@ -221,6 +223,39 @@ updateProductPricing: (
     apiClient.post('/admin/warehouse/dispatch', data),
 };
 
+
+// ─── FRANCHISE WAREHOUSE ──────────────────────────────────────────
+// Franchise (USER): own warehouse. Dates are yyyy-MM-dd (default: last 30 days).
+export const franchiseWarehouseApi = {
+  getStock: () =>
+    apiClient.get('/franchise-warehouse/stock'),
+
+  getTransactions: (params?: { from?: string; to?: string; type?: string }) =>
+    apiClient.get('/franchise-warehouse/transactions', { params }),
+
+  getDailyToStore: (params?: { from?: string; to?: string }) =>
+    apiClient.get('/franchise-warehouse/daily-to-store', { params }),
+
+  // unitType PACKET: quantity = packets; PIECE: quantity = pieces.
+  takeToStore: (data: TakeToStorePayload) =>
+    apiClient.post('/franchise-warehouse/take-to-store', data),
+};
+
+// Admin: any franchise's warehouse
+export const adminFranchiseWarehouseApi = {
+  getStock: (franchiseId: string | number) =>
+    apiClient.get(`/admin/franchise-warehouse/${franchiseId}/stock`),
+
+  getTransactions: (franchiseId: string | number, params?: { from?: string; to?: string; type?: string }) =>
+    apiClient.get(`/admin/franchise-warehouse/${franchiseId}/transactions`, { params }),
+
+  getDailyToStore: (franchiseId: string | number, params?: { from?: string; to?: string }) =>
+    apiClient.get(`/admin/franchise-warehouse/${franchiseId}/daily-to-store`, { params }),
+
+  // pieces: + adds, - removes. note is required.
+  adjust: (franchiseId: string | number, data: FranchiseWarehouseAdjustPayload) =>
+    apiClient.post(`/admin/franchise-warehouse/${franchiseId}/adjust`, data),
+};
 
 // ─── KITCHEN ──────────────────────────────────────────────────────
 export const kitchenApi = {

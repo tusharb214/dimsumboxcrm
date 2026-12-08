@@ -104,6 +104,8 @@
   "settings.stockLabel": "{packets} Packets + {loose} Pieces",
   "settings.updated": "Updated:",
   "settings.addStockPackets": "Add Stock (Packets)",
+  "settings.takeFromWarehouse": "Take from My Warehouse",
+  "settings.stockFromWarehouse": "Stock for this item comes from your warehouse.",
   "settings.packetsPlaceholder": "Packets",
   "settings.add": "Add",
   "settings.saving": "Saving...",

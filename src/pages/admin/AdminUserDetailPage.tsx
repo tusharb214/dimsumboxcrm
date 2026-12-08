@@ -1,8 +1,8 @@
-import React, { useEffect, useState, useMemo } from 'react';
+ import React, { useEffect, useState, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft, ShoppingBag, TrendingUp, BarChart3, Calendar, Download,
-  ChevronDown, ChevronUp, LayoutDashboard, Package
+  ChevronDown, ChevronUp, LayoutDashboard, Package, Boxes
 } from 'lucide-react';
 import {
   PieChart, Pie, Cell, Tooltip, ResponsiveContainer,
@@ -14,6 +14,7 @@ import { PosOrderResponse } from '../../types/pos';
 import StatusBadge from '../../components/common/StatusBadge';
 import Pagination from '../../components/common/Pagination';
 import toast from 'react-hot-toast';
+import FranchiseWarehousePanel from '../../components/warehouse/FranchiseWarehousePanel';
 import * as XLSX from 'xlsx';
 
 const ORDER_LIMIT = 8;
@@ -84,7 +85,7 @@ const AdminUserDetailPage: React.FC = () => {
   const [posOrders, setPosOrders] = useState<PosOrderResponse[]>([]);
   const [dailyRevenue, setDailyRevenue] = useState<DailyRevenue[]>([]);
   const [detailLoading, setDetailLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'daily' | 'stock'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'orders' | 'daily' | 'stock' | 'warehouse'>('dashboard');
 
   // orders tab
   const [orderPage, setOrderPage] = useState(1);
@@ -313,6 +314,7 @@ const AdminUserDetailPage: React.FC = () => {
     { key: 'orders', label: 'Orders', icon: <ShoppingBag className="w-3.5 h-3.5" />, color: 'sky' },
     { key: 'daily', label: 'Daily Sales', icon: <BarChart3 className="w-3.5 h-3.5" />, color: 'emerald' },
     { key: 'stock', label: 'Stock', icon: <Package className="w-3.5 h-3.5" />, color: 'amber' },
+    { key: 'warehouse', label: 'Warehouse', icon: <Boxes className="w-3.5 h-3.5" />, color: 'rose' },
   ] as const;
 
   const tabActive: Record<string, string> = {
@@ -320,12 +322,14 @@ const AdminUserDetailPage: React.FC = () => {
     orders: 'text-sky-400 border-b-2 border-sky-400 bg-sky-500/5',
     daily: 'text-emerald-400 border-b-2 border-emerald-400 bg-emerald-500/5',
     stock: 'text-amber-400 border-b-2 border-amber-400 bg-amber-500/5',
+    warehouse: 'text-[#E3422C] border-b-2 border-[#E3422C] bg-[#E3422C]/5',
   };
   const badgeActive: Record<string, string> = {
     dashboard: 'bg-violet-500/20 text-violet-400',
     orders: 'bg-sky-500/20 text-sky-400',
     daily: 'bg-emerald-500/20 text-emerald-400',
     stock: 'bg-amber-500/20 text-amber-400',
+    warehouse: 'bg-[#E3422C]/20 text-[#E3422C]',
   };
 
   return (
@@ -686,6 +690,13 @@ const AdminUserDetailPage: React.FC = () => {
                 );
               })()}
             </div>
+          )}
+
+          {/* ══════════════════════════════════════
+              WAREHOUSE TAB — franchise's own warehouse
+          ══════════════════════════════════════ */}
+          {activeTab === 'warehouse' && userId && (
+            <FranchiseWarehousePanel mode="admin" franchiseId={userId} />
           )}
 
           {/* ══════════════════════════════════════

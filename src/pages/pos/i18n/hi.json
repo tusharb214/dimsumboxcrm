@@ -104,6 +104,8 @@
   "settings.stockLabel": "{packets} पैकेट + {loose} पीस",
   "settings.updated": "अपडेट:",
   "settings.addStockPackets": "स्टॉक जोड़ें (पैकेट)",
+  "settings.takeFromWarehouse": "मेरे वेयरहाउस से लें",
+  "settings.stockFromWarehouse": "इस आइटम का स्टॉक आपके वेयरहाउस से आता है।",
   "settings.packetsPlaceholder": "पैकेट",
   "settings.add": "जोड़ें",
   "settings.saving": "सेव हो रहा है...",
