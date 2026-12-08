@@ -1,8 +1,11 @@
- 
-import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
+ import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { User, UserRole } from '../types';
 import { authApi } from '../api/services';
 import toast from 'react-hot-toast';
+import { Capacitor } from '@capacitor/core';
+
+// Kept after logout so the login screen can pre-fill the last email
+export const LAST_LOGIN_EMAIL_KEY = 'last_login_email';
 
 interface AuthContextType {
   user: User | null;
@@ -39,11 +42,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const login = useCallback(async (email: string, password: string) => {
     setIsLoading(true);
     try {
-      const res = await authApi.login({ email, password });
+      const res = await authApi.login({
+        email,
+        password,
+        platform: Capacitor.isNativePlatform() ? 'APP' : 'WEB',
+      });
       // const { token: t, user: u } = (res.data as any).data;
       const { token: t, user: u } = (res.data as any).data ?? res.data;
       localStorage.setItem('auth_token', t);
       localStorage.setItem('auth_user', JSON.stringify(u));
+      localStorage.setItem(LAST_LOGIN_EMAIL_KEY, email);
       setToken(t);
       setUser(u);
       toast.success(`Welcome back, ${u.name}!`);

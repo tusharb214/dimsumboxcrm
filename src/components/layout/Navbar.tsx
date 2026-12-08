@@ -50,6 +50,58 @@ const Navbar: React.FC<NavbarProps> = ({ onMenuClick, pageTitle }) => {
     return () => clearInterval(interval);
   }, [role]);
 
+  // Franchise: popup for every new notification (warehouse stock in / to store, order dispatched, ...)
+  const lastPopupIdRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (role !== 'USER' || !user) return;
+    const storageKey = `notif_last_popup_id_${user.id}`;
+    const stored = localStorage.getItem(storageKey);
+    lastPopupIdRef.current = stored ? Number(stored) : null;
+
+    const checkNew = async () => {
+      try {
+        const r = await franchiseNotificationApi.getAll();
+        const list: { id: number; title: string; message: string; read: boolean }[] = r.data?.data ?? [];
+        if (list.length === 0) return;
+        const maxId = Math.max(...list.map(n => Number(n.id)));
+
+        // First run on this device: remember the latest, don't pop old ones
+        if (lastPopupIdRef.current == null) {
+          lastPopupIdRef.current = maxId;
+          localStorage.setItem(storageKey, String(maxId));
+          return;
+        }
+        const fresh = list
+          .filter(n => !n.read && Number(n.id) > (lastPopupIdRef.current as number))
+          .sort((a, b) => Number(a.id) - Number(b.id))
+          .slice(-3);
+        fresh.forEach(n => {
+          toast(
+            (tst) => (
+              <div
+                className="cursor-pointer"
+                onClick={() => { toast.dismiss(tst.id); navigate('/dashboard/notifications'); }}
+              >
+                <p className="font-semibold text-sm text-black">{n.title}</p>
+                <p className="text-xs text-black/70 mt-0.5">{n.message}</p>
+              </div>
+            ),
+            { icon: '🔔', duration: 6000 }
+          );
+        });
+        if (maxId > (lastPopupIdRef.current as number)) {
+          lastPopupIdRef.current = maxId;
+          localStorage.setItem(storageKey, String(maxId));
+        }
+      } catch {
+        // silent fail
+      }
+    };
+    checkNew();
+    const interval = setInterval(checkNew, 10000);
+    return () => clearInterval(interval);
+  }, [role, user, navigate]);
+
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {

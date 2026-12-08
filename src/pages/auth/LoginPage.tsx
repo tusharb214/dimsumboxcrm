@@ -1,11 +1,12 @@
  import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Eye, EyeOff, Boxes, ArrowRight, Loader2 } from 'lucide-react';
-import { useAuth } from '../../context/AuthContext';
+import { useAuth, LAST_LOGIN_EMAIL_KEY } from '../../context/AuthContext';
 import { getRoleHome } from '../../routes/ProtectedRoute';
 
 const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState('');
+  // Pre-fill the email used last time on this device
+  const [email, setEmail] = useState(() => localStorage.getItem(LAST_LOGIN_EMAIL_KEY) || '');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);

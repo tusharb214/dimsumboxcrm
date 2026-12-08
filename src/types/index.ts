@@ -18,6 +18,7 @@ export interface AuthState {
 export interface LoginPayload {
   email: string;
   password: string;
+  platform?: 'APP' | 'WEB'; // APP = Android app → long-lived login
 }
 
 export interface RegisterPayload {
