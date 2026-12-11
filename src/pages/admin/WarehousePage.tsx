@@ -40,6 +40,9 @@ interface WarehouseTransaction {
   pieces: number;
   unitCost?: number;
   totalCost?: number;
+  // DISPATCH only: franchise (B2C) price per piece and total charged
+  sellingPricePerPiece?: number;
+  sellingTotalAmount?: number;
   supplierName?: string;
   franchiseName?: string;
   referenceNumber?: string;
@@ -116,6 +119,26 @@ const fmtDate = (value?: string) =>
 
 const fmtTime = (value?: string) =>
   value ? new Date(value).toLocaleTimeString('en-IN') : '';
+
+const round2 = (n: number) => Math.round((Number(n) || 0) * 100) / 100;
+
+// Price shown in exports. DISPATCH → franchise (B2C) price; INWARD → purchase price.
+// Dispatch rows never show the B2B purchase cost.
+const priceOf = (t: WarehouseTransaction) => {
+  if (t.transactionType === 'DISPATCH') {
+    const price = Number(t.sellingPricePerPiece) || 0;
+    const amount = t.sellingTotalAmount != null ? Number(t.sellingTotalAmount) : price * (Number(t.pieces) || 0);
+    return { type: 'Franchise price', price: round2(price), amount: round2(amount) };
+  }
+  if (t.transactionType === 'INWARD') {
+    const price = Number(t.unitCost) || 0;
+    const amount = t.totalCost != null ? Number(t.totalCost) : price * (Number(t.pieces) || 0);
+    return { type: 'Purchase price', price: round2(price), amount: round2(amount) };
+  }
+  return { type: '', price: 0, amount: 0 };
+};
+
+const TYPE_ORDER: Record<string, number> = { DISPATCH: 0, INWARD: 1, ADJUSTMENT: 2 };
 
 const saveWorkbook = async (
   filename: string,
@@ -403,68 +426,158 @@ const WarehousePage: React.FC = () => {
       Material: t.materialName,
       'Packets Dispatched': t.packets,
       'Pieces Dispatched': t.pieces,
+      'Price / pc (₹)': priceOf(t).price,
+      'Amount (₹)': priceOf(t).amount,
       Reference: t.referenceNumber || '',
       Notes: t.notes || '',
     }));
 
-    const totals = new Map<
-      string,
-      { Franchise: string; Material: string; Packets: number; Pieces: number }
-    >();
-
-    dispatches.forEach((t) => {
-      const key = `${t.franchiseName || ''}|${t.materialName}`;
-      const row = totals.get(key) || {
-        Franchise: t.franchiseName || '',
-        Material: t.materialName,
-        Packets: 0,
-        Pieces: 0,
-      };
-      row.Packets += Number(t.packets) || 0;
-      row.Pieces += Number(t.pieces) || 0;
-      totals.set(key, row);
-    });
-
     await saveWorkbook(`warehouse-dispatch-${rangeLabel()}.xlsx`, [
       { name: 'Dispatch Details', rows },
-      {
-        name: 'Total by Franchise',
-        rows: Array.from(totals.values()).map((r) => ({
-          Franchise: r.Franchise,
-          Material: r.Material,
-          'Total Packets': r.Packets,
-          'Total Pieces': r.Pieces,
-        })),
-      },
+      { name: 'Total by Franchise', rows: franchiseTotalRows(dispatches) },
     ]);
   };
 
-  // Transactions page: all transactions (no prices)
+  // Transactions page: every row with price + amount, plus totals per material and per franchise
   const exportTransactionsExcel = async () => {
     if (dateRangeInvalid()) return;
 
-    const rows = filteredTransactions.map((t) => ({
+    const rows = filteredTransactions.map((t) => {
+      const p = priceOf(t);
+      return {
         Date: fmtDate(t.createdAt),
         Time: fmtTime(t.createdAt),
         Material: t.materialName,
         Type: t.transactionType,
         Packets: t.packets,
         Pieces: t.pieces,
+        'Price Type': p.type,
+        'Price / pc (₹)': p.type ? p.price : '',
+        'Amount (₹)': p.type ? p.amount : '',
         Supplier: t.supplierName || '',
         Franchise: t.franchiseName || '',
         Reference: t.referenceNumber || '',
         Notes: t.notes || '',
-      }));
+      };
+    });
 
     if (!rows.length) {
       toast.error('No transactions in this date range.');
       return;
     }
 
-    await saveWorkbook(`warehouse-transactions-${rangeLabel()}.xlsx`, [
+    // Summary: per type → per material totals, then a TOTAL line per type
+    const byTypeMaterial = new Map<string, { type: string; material: string; packets: number; pieces: number; amount: number }>();
+    filteredTransactions.forEach((t) => {
+      const key = `${t.transactionType}|${t.materialName}`;
+      const r = byTypeMaterial.get(key) || { type: t.transactionType, material: t.materialName, packets: 0, pieces: 0, amount: 0 };
+      r.packets += Number(t.packets) || 0;
+      r.pieces += Number(t.pieces) || 0;
+      r.amount += priceOf(t).amount;
+      byTypeMaterial.set(key, r);
+    });
+
+    const typeLabel: Record<string, string> = {
+      DISPATCH: 'DISPATCH (sent to franchise, franchise price)',
+      INWARD: 'INWARD (bought, purchase price)',
+      ADJUSTMENT: 'ADJUSTMENT',
+    };
+    const summary: Record<string, string | number>[] = [];
+    const types = Array.from(new Set(Array.from(byTypeMaterial.values()).map((r) => r.type)))
+      .sort((a, b) => (TYPE_ORDER[a] ?? 9) - (TYPE_ORDER[b] ?? 9));
+    types.forEach((type) => {
+      const list = Array.from(byTypeMaterial.values())
+        .filter((r) => r.type === type)
+        .sort((a, b) => a.material.localeCompare(b.material));
+      let pk = 0, pc = 0, amt = 0;
+      list.forEach((r) => {
+        pk += r.packets; pc += r.pieces; amt += r.amount;
+        summary.push({
+          Type: typeLabel[type] || type,
+          Material: r.material,
+          'Total Packets': r.packets,
+          'Total Pieces': r.pieces,
+          'Avg Price / pc (₹)': type === 'ADJUSTMENT' || !r.pieces ? '' : round2(r.amount / r.pieces),
+          'Total Amount (₹)': type === 'ADJUSTMENT' ? '' : round2(r.amount),
+        });
+      });
+      summary.push({
+        Type: `TOTAL ${type}`,
+        Material: '',
+        'Total Packets': pk,
+        'Total Pieces': pc,
+        'Avg Price / pc (₹)': '',
+        'Total Amount (₹)': type === 'ADJUSTMENT' ? '' : round2(amt),
+      });
+      summary.push({ Type: '', Material: '', 'Total Packets': '', 'Total Pieces': '', 'Avg Price / pc (₹)': '', 'Total Amount (₹)': '' });
+    });
+
+    const dispatches = filteredTransactions.filter((t) => t.transactionType === 'DISPATCH');
+    const sheets = [
+      { name: 'Summary', rows: summary },
       { name: 'Transactions', rows },
-    ]);
+    ];
+    if (dispatches.length) {
+      sheets.push({ name: 'Dispatch by Franchise', rows: franchiseTotalRows(dispatches) });
+    }
+
+    await saveWorkbook(`warehouse-transactions-${rangeLabel()}.xlsx`, sheets);
   };
+
+  // Franchise → material totals for dispatches (franchise price), with a TOTAL per franchise and a GRAND TOTAL
+  function franchiseTotalRows(dispatches: WarehouseTransaction[]) {
+    const map = new Map<string, { franchise: string; material: string; packets: number; pieces: number; amount: number }>();
+    dispatches.forEach((t) => {
+      const key = `${t.franchiseName || ''}|${t.materialName}`;
+      const r = map.get(key) || { franchise: t.franchiseName || '', material: t.materialName, packets: 0, pieces: 0, amount: 0 };
+      r.packets += Number(t.packets) || 0;
+      r.pieces += Number(t.pieces) || 0;
+      r.amount += priceOf(t).amount;
+      map.set(key, r);
+    });
+
+    const out: Record<string, string | number>[] = [];
+    const franchises = Array.from(new Set(Array.from(map.values()).map((r) => r.franchise))).sort();
+    let gPk = 0, gPc = 0, gAmt = 0;
+    franchises.forEach((f) => {
+      const list = Array.from(map.values())
+        .filter((r) => r.franchise === f)
+        .sort((a, b) => a.material.localeCompare(b.material));
+      let pk = 0, pc = 0, amt = 0;
+      list.forEach((r) => {
+        pk += r.packets; pc += r.pieces; amt += r.amount;
+        out.push({
+          Franchise: r.franchise,
+          Material: r.material,
+          'Total Packets': r.packets,
+          'Total Pieces': r.pieces,
+          'Avg Price / pc (₹)': r.pieces ? round2(r.amount / r.pieces) : '',
+          'Total Amount (₹)': round2(r.amount),
+        });
+      });
+      out.push({
+        Franchise: `TOTAL ${f}`,
+        Material: '',
+        'Total Packets': pk,
+        'Total Pieces': pc,
+        'Avg Price / pc (₹)': '',
+        'Total Amount (₹)': round2(amt),
+      });
+      out.push({ Franchise: '', Material: '', 'Total Packets': '', 'Total Pieces': '', 'Avg Price / pc (₹)': '', 'Total Amount (₹)': '' });
+      gPk += pk; gPc += pc; gAmt += amt;
+    });
+    if (franchises.length > 1) {
+      out.push({
+        Franchise: 'GRAND TOTAL',
+        Material: '',
+        'Total Packets': gPk,
+        'Total Pieces': gPc,
+        'Avg Price / pc (₹)': '',
+        'Total Amount (₹)': round2(gAmt),
+      });
+    }
+    return out;
+  }
 
   const handleExport = async () => {
     try {
